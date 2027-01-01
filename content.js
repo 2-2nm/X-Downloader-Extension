@@ -114,6 +114,29 @@ function getPagePhotos(tweetId) {
   return items.length > 0 ? { username, date, items } : null;
 }
 
+// The viewer keeps neighbouring photos off screen, so pick the most visible one.
+function getViewedPhoto() {
+  let best = null;
+  let bestArea = 0;
+  document.querySelectorAll('img[src*="pbs.twimg.com/media/"]').forEach((img) => {
+    if (img.closest("article")) return;
+    const r = img.getBoundingClientRect();
+    const w = Math.min(r.right, innerWidth) - Math.max(r.left, 0);
+    const h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
+    if (w > 0 && h > 0 && w * h > bestArea) {
+      best = img;
+      bestArea = w * h;
+    }
+  });
+  if (!best) return null;
+
+  const url = new URL(best.src);
+  const type = url.searchParams.get("format") || "jpg";
+  url.searchParams.set("format", type);
+  url.searchParams.set("name", "orig");
+  return { type, url: url.href };
+}
+
 function createDownloadIcon() {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
@@ -158,7 +181,8 @@ function resolveTarget(btn) {
 function createButton(baseColor) {
   const wrapper = document.createElement("div");
   wrapper.dataset.xdl = "1";
-  wrapper.style.cssText = "display:flex;align-items:center;justify-content:center";
+  wrapper.style.cssText =
+    "display:flex;align-items:center;justify-content:center;position:relative;z-index:2147483647;pointer-events:auto";
 
   const btn = document.createElement("button");
   btn.type = "button";
@@ -170,6 +194,7 @@ function createButton(baseColor) {
     "border: none",
     `color: ${baseColor}`,
     "cursor: pointer",
+    "pointer-events: auto",
     "display: inline-flex",
     "align-items: center",
     "justify-content: center",
@@ -192,10 +217,7 @@ function createButton(baseColor) {
     btn.style.color = restColor(btn);
   });
 
-  btn.addEventListener("click", async (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-
+  btn.xdlDownload = async () => {
     const target = resolveTarget(btn);
     if (!target || !target.tweetId) {
       flashFail(btn);
@@ -208,6 +230,8 @@ function createButton(baseColor) {
         action: "download",
         tweetId,
         index,
+        direct: index === null ? null : getViewedPhoto(),
+        username: location.pathname.split("/")[1],
         media: mediaStore.get(tweetId) || null,
         fallback: getPagePhotos(tweetId)
       });
@@ -222,11 +246,33 @@ function createButton(baseColor) {
       console.warn("[X-DL] download failed", tweetId, err?.message || err);
       flashFail(btn);
     }
-  });
+  };
 
   wrapper.appendChild(btn);
   return wrapper;
 }
+
+// X's photo viewer can swallow clicks or cover the button, so listen on window
+// in the capture phase and match the button by its position on screen.
+window.addEventListener(
+  "click",
+  (e) => {
+    const btn = Array.from(document.querySelectorAll("[data-xdl] > button")).find((b) => {
+      if (b.contains(e.target)) return true;
+      if (b.closest("article") || !e.detail) return false;
+      const r = b.getBoundingClientRect();
+      return (
+        e.clientX >= r.left && e.clientX <= r.right &&
+        e.clientY >= r.top && e.clientY <= r.bottom
+      );
+    });
+    if (!btn) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    btn.xdlDownload();
+  },
+  true
+);
 
 function mountButton(bar, done) {
   const ref = bar.querySelector('button, [role="button"]');

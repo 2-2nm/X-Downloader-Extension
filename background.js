@@ -83,7 +83,22 @@ async function fetchSyndication(tweetId) {
 }
 
 async function handleDownload(msg) {
+  const single = Number.isInteger(msg.index);
   let media = isUsable(msg.media) ? msg.media : null;
+
+  // Photo viewer: download exactly what is on screen, no lookup needed.
+  if (single && isHttpsUrl(msg.direct?.url)) {
+    const known = media || msg.fallback;
+    const items = [];
+    items[msg.index] = msg.direct;
+    media = {
+      username:
+        known?.username || String(msg.username || "").replace(/\W/g, "") || "x_user",
+      date: known?.date || "unknown-date",
+      items
+    };
+  }
+
   if (!media) {
     const found = await fetchSyndication(msg.tweetId).catch((err) => ({
       reason: `syndication-error: ${err?.message || err}`
@@ -97,7 +112,6 @@ async function handleDownload(msg) {
   const prefix = dir ? `${dir}/` : "";
 
   const { username, date, items } = media;
-  const single = Number.isInteger(msg.index);
   const targets = single
     ? [[msg.index, items[msg.index]]]
     : items.map((item, i) => [i, item]).filter(([, item]) => item);
